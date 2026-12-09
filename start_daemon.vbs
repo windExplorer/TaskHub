@@ -21,7 +21,9 @@ If Not fso.FolderExists(root & "\logs") Then
     fso.CreateFolder root & "\logs"
 End If
 
-' 引号包裹路径（防空格）。不用 shell 重定向（WScript.Run 不解析 >>），
-' 日志由 main.py 的 FileHandler 直接写 logs\server.log。0=隐藏窗口, False=不等待
+' 引号包裹路径（防空格）。日志由 main.py 的 FileHandler 直接写 logs\server.log。
+' 不要用 ws.Run：venv 的 pythonw.exe 是转发器，ws.Run 隐藏窗口启动后真正解释器的
+' 进程会立刻退出（日志只到 "starting TaskHub"，托盘和端口都起不来）。
+' ws.Exec 会正确保留子进程，且默认无窗口。
 cmd = """" & pyw & """ """ & mainpy & """ start --tray --wait-free"
-ws.Run cmd, 0, False
+ws.Exec cmd

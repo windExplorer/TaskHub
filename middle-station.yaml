@@ -7,7 +7,7 @@ server:
   db_path: ./middle-station.db
   log_max_lines: 100
   frontend_dir: ./webui/dist
-  vram_cleanup_on_type_switch: true
+  vram_cleanup_on_type_switch: false
   tasks_enabled:
     tts: true
     comfyui: true
@@ -39,7 +39,7 @@ inspector:
   slow_factor: 3.0
   slow_min_seconds: 60.0
   stall_seconds: 240.0
-  auto_stop_stalled: false   # stalled 时自动停绘图任务（默认关闭，需显式开启）
+  auto_stop_stalled: false
   history_hours: 24.0
   baseline_ttl: 300.0
   system_stats_every: 3
@@ -77,7 +77,7 @@ services:
     label: ComfyUI
     enabled: true
     managed: true
-    autostart: true
+    autostart: false
     auto_restart: false
     cwd: D:/AI/ComfyUI-aki/ComfyUI-aki-v3/ComfyUI
     command:
@@ -122,7 +122,7 @@ services:
     managed: true
     autostart: true
     auto_restart: false
-    cwd: D:/AI/nsfw-check
+    cwd: ../nsfw-check
     command:
     - .venv/Scripts/python.exe
     - run.py
