@@ -190,17 +190,46 @@ def _new_id(prefix: str) -> str:
 # ============================================================================
 # 生命周期
 # ============================================================================
+async def _probe_nsfw_at_startup() -> Optional[dict]:
+    """启动探测：受管 nsfw-check 先由服务面板拉起，再等模型加载完成。
+
+    非受管服务只探一次；受管且自启时最多等 min(start_grace, 30s)，
+    避免冷启动时「探测早于自启 / 模型未加载完」导致 NSFW 被永久禁用。
+    """
+    items = (cfg.services or {}).get('items') or []
+    svc = next((x for x in items if isinstance(x, dict)
+                and x.get('name') == 'nsfw-check'), None)
+    managed_autostart = bool(
+        svc and svc.get('enabled', True) and svc.get('managed', True)
+        and svc.get('autostart'))
+    wait_s = 0.0
+    if managed_autostart:
+        grace = float((cfg.services or {}).get('start_grace', 60) or 0)
+        wait_s = min(max(grace, 0.0), 30.0)
+    deadline = time.monotonic() + wait_s
+    while True:
+        health = await nsfw_checker.probe(timeout=2.0, quiet=managed_autostart)
+        if health is not None or time.monotonic() >= deadline:
+            if health is None and managed_autostart:
+                logger.warning('[nsfw] waited %.0fs for managed nsfw-check but still unreachable',
+                               wait_s)
+            return health
+        await asyncio.sleep(1.0)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global nsfw_checker
     await monitor.start()
     scheduler.start()
     await tts.start()
+    # 先拉起受管外部服务（含 nsfw-check），否则冷启动探测必然早于服务自启。
+    await service_manager.start()
 
-    # NSFW 启动探测：配置 enabled=true 但 nsfw-check 服务没装/没启动时，
-    # 直接禁用送检（comfy.nsfw=None），走原来的生图/发图流程，零开销零 warning。
+    # NSFW 启动探测：配置 enabled=true 但 nsfw-check 确实没装/没起来时，
+    # 禁用送检（comfy.nsfw=None），走原来的生图/发图流程，零开销零 warning。
     if nsfw_checker is not None:
-        healthy = await nsfw_checker.probe(timeout=2.0)
+        healthy = await _probe_nsfw_at_startup()
         if healthy is None:
             logger.warning('[nsfw] service unreachable at %s at startup; NSFW 送检已自动禁用（生图/发图不受影响）',
                            cfg.nsfw.base_url)
@@ -210,7 +239,6 @@ async def lifespan(app: FastAPI):
 
     comfy.start()                 # 订阅真实 ComfyUI 的进度事件（/ws）
     inspector.start()             # 上游自检巡检
-    await service_manager.start()  # 外部服务面板：开机自启 + 状态监听
     logger.info('TaskHub up: http://%s:%s (tts=%s, comfyui=%s, client_id=%s, nsfw=%s)',
                 cfg.server.host, cfg.server.port, cfg.tts.base_url,
                 cfg.comfyui.base_url, comfy.client_id,
